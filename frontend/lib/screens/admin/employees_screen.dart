@@ -774,6 +774,29 @@ class _TeamRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (emp['is_active'] == false)
+                      Container(
+                        margin: const EdgeInsets.only(left: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: kWarnBg,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: kWarn.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Text(
+                          'Access off',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: kWarn,
+                          ),
+                        ),
+                      ),
                     const SizedBox(width: 8),
                   ],
                 ),

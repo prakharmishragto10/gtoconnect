@@ -3,6 +3,13 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { isWorkingDate } from "../utils/weeklyOff.js";
 import { isHoliday } from "./holiday.service.js";
+import { employeeListCache, invalidateUser } from "../utils/cache.js";
+
+const USER_FIELDS =
+  "id, name, email, role, designation, location, upi_id, base_salary, joining_date, is_active";
+
+const DISABLED_MESSAGE =
+  "Your account has been disabled. Please contact your admin.";
 
 export const loginUser = async (email, password) => {
   const { data: user, error } = await supabase
@@ -18,6 +25,11 @@ export const loginUser = async (email, password) => {
   const valid = await bcrypt.compare(password, user.password_hash);
   if (!valid) {
     throw new Error("Invalid email or password");
+  }
+
+  // Checked after the password so the message never reveals which emails exist
+  if (user.is_active === false) {
+    throw new Error(DISABLED_MESSAGE);
   }
 
   const token = jwt.sign(
@@ -46,6 +58,7 @@ export const loginUser = async (email, password) => {
       upi_id: user.upi_id,
       base_salary: user.base_salary,
       joining_date: user.joining_date,
+      is_active: user.is_active !== false,
     },
   };
 };
@@ -53,7 +66,7 @@ export const loginUser = async (email, password) => {
 export const getMe = async (userId) => {
   const { data: user, error } = await supabase
     .from("users")
-    .select("id, name, email, role, designation, location, upi_id, base_salary, joining_date")
+    .select(USER_FIELDS)
     .eq("id", userId)
     .single();
 
@@ -68,13 +81,16 @@ export const getMe = async (userId) => {
 // `is_holiday` for that date, so attendance views can tell a weekly off or a
 // company holiday from an absence.
 export const getAllUsers = async (date = null) => {
-  const { data, error } = await supabase
-    .from("users")
-    .select("id, name, email, role, designation, location, upi_id, base_salary, joining_date")
-    .eq("role", "employee")
-    .order("name");
-
-  if (error) throw new Error(error.message);
+  // Cached; every write to a user row clears it (see invalidateUser)
+  const data = await employeeListCache.wrap("employees", async () => {
+    const { data, error } = await supabase
+      .from("users")
+      .select(USER_FIELDS)
+      .eq("role", "employee")
+      .order("name");
+    if (error) throw new Error(error.message);
+    return data;
+  });
   if (!date) return data;
 
   const holiday = await isHoliday(date);
@@ -115,6 +131,7 @@ export const updatePassword = async (email, password) => {
     .eq("id", user.id);
 
   if (updateError) throw new Error(updateError.message);
+  invalidateUser(user.id);
 
   return { message: "Password updated successfully" };
 };
@@ -156,10 +173,11 @@ export const createEmployee = async ({
       base_salary: base_salary == null || base_salary === "" ? null : Number(base_salary),
       joining_date: joining_date || null,
     })
-    .select("id, name, email, role, designation, location, upi_id, base_salary, joining_date")
+    .select(USER_FIELDS)
     .single();
 
   if (error) throw new Error(error.message);
+  invalidateUser(user.id);
 
   return { message: "Employee created successfully", user };
 };
@@ -180,6 +198,7 @@ export const deleteEmployee = async (userId) => {
   const { error } = await supabase.from("users").delete().eq("id", userId);
 
   if (error) throw new Error(error.message);
+  invalidateUser(userId);
   return { message: "Employee deleted successfully" };
 };
 
@@ -218,10 +237,11 @@ export const updateEmployee = async (userId, fields) => {
     .from("users")
     .update(updates)
     .eq("id", userId)
-    .select("id, name, email, role, designation, location, upi_id, base_salary, joining_date")
+    .select(USER_FIELDS)
     .single();
 
   if (error) throw new Error(error.message);
+  invalidateUser(userId);
   return { message: "Employee updated successfully", user: data };
 };
 
@@ -250,5 +270,44 @@ export const resetEmployeePassword = async (userId, password) => {
     .eq("id", userId);
 
   if (error) throw new Error(error.message);
+  invalidateUser(userId);
   return { message: "Password reset successfully" };
+};
+
+// Admin switches an employee's dashboard access off or on. It stays that way
+// until changed again; while off the employee cannot sign in and every
+// request from a device already signed in is rejected.
+export const setEmployeeAccess = async (userId, active) => {
+  if (typeof active !== "boolean") {
+    throw new Error("active must be true or false");
+  }
+
+  const { data: target, error: targetError } = await supabase
+    .from("users")
+    .select("role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (targetError || !target) throw new Error("User not found");
+  if (target.role !== "employee") {
+    throw new Error("Only employee access can be changed here");
+  }
+
+  const { data, error } = await supabase
+    .from("users")
+    .update({ is_active: active })
+    .eq("id", userId)
+    .select(USER_FIELDS)
+    .single();
+
+  if (error) {
+    if (/is_active/.test(error.message)) {
+      throw new Error("Run migration 004_user_is_active.sql first");
+    }
+    throw new Error(error.message);
+  }
+  invalidateUser(userId);
+  return {
+    message: active ? "Dashboard access turned on" : "Dashboard access turned off",
+    user: data,
+  };
 };

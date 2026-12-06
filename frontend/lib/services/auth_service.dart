@@ -112,6 +112,20 @@ class AuthService {
     );
   }
 
+  /// Admin turns an employee's dashboard access off or on. While off the
+  /// employee cannot sign in and is signed out of every device. Returns the
+  /// updated employee.
+  static Future<Map<String, dynamic>> setEmployeeAccess(
+    String userId,
+    bool active,
+  ) async {
+    final data = await Api.patch(
+      '/api/auth/employees/$userId/access',
+      body: {'active': active},
+    );
+    return Map<String, dynamic>.from(data['user'] ?? {});
+  }
+
   static Future<Map<String, dynamic>> updateEmployee(
     String userId,
     Map<String, dynamic> fields,

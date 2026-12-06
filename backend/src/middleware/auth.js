@@ -1,8 +1,33 @@
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import supabase from "../config/supabase.js";
+import { authUserCache } from "../utils/cache.js";
 
 dotenv.config();
+
+// Newest columns first: until migrations 004 / 003 are run those columns are
+// missing, so fall back to the next shorter select instead of failing.
+const AUTH_SELECTS = [
+  "id, role, password_changed_at, is_active",
+  "id, role, password_changed_at",
+  "id, role",
+];
+
+// null when the account no longer exists
+const loadAuthUser = async (id) => {
+  for (const fields of AUTH_SELECTS) {
+    const { data, error } = await supabase
+      .from("users")
+      .select(fields)
+      .eq("id", id)
+      .maybeSingle();
+    if (!error) return data;
+    if (!/password_changed_at|is_active/.test(error.message)) {
+      throw new Error(error.message);
+    }
+  }
+  throw new Error("Could not load account");
+};
 
 const auth = async (req, res, next) => {
   const header = req.headers.authorization;
@@ -20,31 +45,28 @@ const auth = async (req, res, next) => {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
 
-  // Re-check the account on every request so deleted users lose access
-  // immediately and role changes take effect without waiting for token expiry.
+  // Re-check the account on every request so deleted or disabled users lose
+  // access and role changes take effect without waiting for token expiry.
+  // The lookup is cached briefly; admin writes to a user drop its entry.
   let user;
   try {
-    let result = await supabase
-      .from("users")
-      .select("id, role, password_changed_at")
-      .eq("id", decoded.id)
-      .maybeSingle();
-    // Until migration 003 is run the column is missing: keep working without it
-    if (result.error && /password_changed_at/.test(result.error.message)) {
-      result = await supabase
-        .from("users")
-        .select("id, role")
-        .eq("id", decoded.id)
-        .maybeSingle();
-    }
-    if (result.error) throw new Error(result.error.message);
-    user = result.data;
+    user = await authUserCache.wrap(String(decoded.id), () =>
+      loadAuthUser(decoded.id),
+    );
   } catch (err) {
     // Express 4 does not catch rejections from async middleware
     return res.status(500).json({ error: "Could not verify account" });
   }
   if (!user) {
     return res.status(401).json({ error: "Account no longer exists" });
+  }
+
+  if (user.is_active === false) {
+    // 401 so the app signs out; signing in again shows the same message
+    return res.status(401).json({
+      error: "Your account has been disabled. Please contact your admin.",
+      code: "ACCOUNT_DISABLED",
+    });
   }
 
   // A token issued before the last password change is no longer valid.

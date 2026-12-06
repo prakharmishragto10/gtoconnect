@@ -7,6 +7,7 @@ import {
   deleteEmployee,
   updateEmployee,
   resetEmployeePassword,
+  setEmployeeAccess,
 } from "../services/auth.service.js";
 
 export const login = async (req, res) => {
@@ -136,6 +137,21 @@ export const resetPassword = async (req, res) => {
     if (!userId) return res.status(400).json({ error: "userId is required" });
     if (!password) return res.status(400).json({ error: "Password is required" });
     const result = await resetEmployeePassword(userId, password);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+};
+
+export const setAccess = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { active } = req.body;
+    if (!userId) return res.status(400).json({ error: "userId is required" });
+    if (typeof active !== "boolean") {
+      return res.status(400).json({ error: "active must be true or false" });
+    }
+    const result = await setEmployeeAccess(userId, active);
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });

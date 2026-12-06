@@ -28,6 +28,10 @@ class EmployeeDetailScreen extends StatefulWidget {
 class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
   late Map<String, dynamic> _emp;
   bool _deleting = false;
+  bool _savingAccess = false;
+
+  // Accounts from before migration 004 have no flag and count as active
+  bool get _isActive => _emp['is_active'] != false;
 
   @override
   void initState() {
@@ -200,6 +204,82 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
       ),
     );
     if (done == true) _snack('Password reset', kForest);
+  }
+
+  Future<void> _setAccess(bool active) async {
+    if (!active) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Text(
+            'Turn off dashboard access?',
+            style: GoogleFonts.plusJakartaSans(
+              fontWeight: FontWeight.w700,
+              color: kShellBlueDark,
+            ),
+          ),
+          content: Text(
+            '"${_orDash('name')}" will be signed out on every device and '
+            'cannot sign in until you turn access back on. Their records '
+            'are kept.',
+            style: GoogleFonts.plusJakartaSans(fontSize: 13, color: kTealGray),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.plusJakartaSans(color: kTealGray),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kDanger,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                'Turn off',
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    setState(() => _savingAccess = true);
+    try {
+      final updated = await AuthService.setEmployeeAccess(
+        _emp['id'].toString(),
+        active,
+      );
+      if (!mounted) return;
+      setState(() {
+        _emp = {..._emp, ...updated, 'is_active': active};
+        _savingAccess = false;
+      });
+      widget.onUpdated?.call();
+      _snack(
+        active ? 'Dashboard access turned on' : 'Dashboard access turned off',
+        active ? kForest : kWarn,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _savingAccess = false);
+      _snack(e.toString().replaceAll('Exception: ', ''), kDanger);
+    }
   }
 
   void _openAttendance() {
@@ -414,6 +494,77 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+
+              // ── Dashboard access ────────────────────────────────────────
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: _isActive
+                    ? dashCardDecoration()
+                    : BoxDecoration(
+                        color: kWarnBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: kWarn.withValues(alpha: 0.3),
+                        ),
+                      ),
+                child: Row(
+                  children: [
+                    _IconChip(
+                      icon: _isActive
+                          ? Icons.verified_user_outlined
+                          : Icons.block_rounded,
+                      color: _isActive ? kForest : kWarn,
+                      bg: _isActive ? kSuccessBg : Colors.white,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Dashboard access',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: kShellBlueDark,
+                            ),
+                          ),
+                          Text(
+                            _isActive
+                                ? 'On: this employee can sign in and use the app'
+                                : 'Off: sign-in is blocked until you turn it back on',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11,
+                              color: _isActive ? kTealGray : kWarn,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (_savingAccess)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: kShellBlue,
+                          ),
+                        ),
+                      )
+                    else
+                      Switch(
+                        value: _isActive,
+                        activeThumbColor: Colors.white,
+                        activeTrackColor: kForest,
+                        onChanged: _setAccess,
+                      ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 28),
 
               // ── Remove employee ─────────────────────────────────────────
@@ -552,6 +703,8 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
             ),
             if (_text('location').isNotEmpty)
               HeroChip(_text('location'), icon: Icons.location_on_outlined),
+            if (!_isActive)
+              const HeroChip('Access off', icon: Icons.block_rounded),
           ],
         ),
       ],

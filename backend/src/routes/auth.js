@@ -8,6 +8,7 @@ import {
   removeEmployee,
   editEmployee,
   resetPassword,
+  setAccess,
 } from "../controllers/auth.controller.js";
 import auth, { adminOnly, staffOnly } from "../middleware/auth.js";
 
@@ -22,5 +23,6 @@ router.post("/signup", auth, adminOnly, signupEmployee);
 router.delete("/employees/:userId", auth, adminOnly, removeEmployee);
 router.patch("/employees/:userId", auth, adminOnly, editEmployee);
 router.patch("/employees/:userId/password", auth, adminOnly, resetPassword);
+router.patch("/employees/:userId/access", auth, adminOnly, setAccess);
 
 export default router;

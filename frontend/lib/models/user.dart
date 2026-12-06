@@ -8,6 +8,7 @@ class UserModel {
   final String? upiId;
   final double baseSalary;
   final DateTime? joiningDate;
+  final bool isActive;
 
   UserModel({
     required this.id,
@@ -19,6 +20,7 @@ class UserModel {
     this.upiId,
     this.baseSalary = 15000,
     this.joiningDate,
+    this.isActive = true,
   });
 
   bool get isAdmin => role == 'admin';
@@ -36,5 +38,6 @@ class UserModel {
     joiningDate: j['joining_date'] != null
         ? DateTime.tryParse(j['joining_date'].toString())
         : null,
+    isActive: j['is_active'] != false,
   );
 }
